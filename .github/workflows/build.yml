@@ -61,6 +61,12 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Location permission
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#</manifest>#    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n</manifest>#' $M
+          grep LOCATION $M
+
       - name: Icon
         run: |
           sudo apt-get update && sudo apt-get install -y imagemagick
