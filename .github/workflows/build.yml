@@ -1,0 +1,82 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Prepare www
+        run: |
+          mkdir -p www
+          cp index.html manifest.json icon-192.png icon-512.png www/
+          cat > shim.js <<'JS'
+          // Dans l'APK : les téléchargements passent par le menu Partager d'Android
+          (() => {
+            const C = window.Capacitor;
+            if (!C || !C.isNativePlatform()) return;
+            const save = async a => {
+              try {
+                const blob = await (await fetch(a.href)).blob();
+                const data = await new Promise((ok, ko) => {
+                  const r = new FileReader();
+                  r.onload = () => ok(r.result.split(',')[1]);
+                  r.onerror = ko;
+                  r.readAsDataURL(blob);
+                });
+                const name = (a.getAttribute('download') || 'fichier').replace(/[\\/:*?"<>|]/g, '-');
+                const f = await C.Plugins.Filesystem.writeFile({ path: name, data, directory: 'CACHE' });
+                await C.Plugins.Share.share({ files: [f.uri] });
+              } catch (e) { console.error(e); }
+            };
+            const click = HTMLAnchorElement.prototype.click;
+            HTMLAnchorElement.prototype.click = function () {
+              if (this.hasAttribute('download')) save(this); else click.call(this);
+            };
+            document.addEventListener('click', e => {
+              const a = e.target.closest('a[download]');
+              if (a) { e.preventDefault(); save(a); }
+            }, true);
+          })();
+          JS
+          cp shim.js www/shim.js
+          sed -i '0,/<head>/s//<head><script src="shim.js"><\/script>/' www/index.html
+
+      - name: Create Android project
+        run: |
+          npm init -y
+          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/filesystem@7 @capacitor/share@7
+          npx cap add android
+          npx cap sync android
+
+      - name: Icon
+        run: |
+          RES=android/app/src/main/res
+          rm -rf $RES/mipmap-anydpi-v26
+          for f in $RES/mipmap-*/ic_launcher*.png; do
+            size=$(identify -format '%wx%h' "$f")
+            convert icon-512.png -resize "$size!" "$f"
+          done
+
+      - name: Build
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PlombiPro-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
