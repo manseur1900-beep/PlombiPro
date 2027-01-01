@@ -2861,10 +2861,18 @@ body.sub-page #home,body:has(#view-calc.hidden) #home{display:none}
   const tx = async (mode, fn) => { const d = await open(); return new Promise((ok, no) => { const t = d.transaction('p', mode); fn(t.objectStore('p')); t.oncomplete = ok; t.onerror = () => no(t.error); }); };
   const shrink = file => new Promise((ok, no) => { const img = new Image(), url = URL.createObjectURL(file); img.onload = () => { const k = Math.min(1, 800 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.6)); }; img.onerror = no; img.src = url; });
   let turn = 0;
+  const pending = new Map();
+  document.getElementById('fab-save').addEventListener('click', async () => {
+    const keys = [...pending].filter(([, owner]) => owner === activeDossierId).map(([key]) => key);
+    if (!keys.length) return;
+    try { await tx('readwrite', st => keys.forEach(key => st.delete(key))); keys.forEach(key => pending.delete(key)); draw(); }
+    catch (e) { showToast('Impossible de supprimer les photos'); }
+  });
   const draw = async () => {
     const mine = ++turn, id = activeDossierId, found = [];
     if (id) { try { await tx('readonly', st => { st.openCursor().onsuccess = e => { const c = e.target.result; if (!c) return; if (c.value.id === id) found.push([c.key, c.value]); c.continue(); }; }); } catch (e) { showToast('Photos non disponibles dans ce navigateur'); } }
     if (mine !== turn) return;
+    pending.forEach((owner, key) => { if (owner !== id) pending.delete(key); });
     sec.innerHTML = '' + KINDS.map(([k, title]) => `<div class="border border-emerald-900/15 rounded-2xl p-3 mb-3"><div class="font-black text-forest mb-2">${title} (${found.filter(x => x[1].kind === k).length})</div><div class="grid grid-cols-2 gap-2"><label class="text-center bg-forest text-white font-black text-sm rounded-xl py-3">📷 Prendre<input type="file" accept="image/*" capture="environment" data-k="${k}" class="hidden"></label><label class="text-center bg-mint text-forest font-black text-sm rounded-xl py-3">🖼️ Importer<input type="file" accept="image/*" multiple data-k="${k}" class="hidden"></label></div><div data-g="${k}" class="grid grid-cols-3 gap-2 mt-2"></div></div>`).join('');
     found.forEach(([key, v]) => {
       const cell = document.createElement('div');
@@ -2872,7 +2880,18 @@ body.sub-page #home,body:has(#view-calc.hidden) #home{display:none}
       cell.innerHTML = '<img alt="" class="w-full h-24 object-cover rounded-xl"><button type="button" aria-label="Supprimer" class="absolute top-1 right-1 bg-white text-rose-600 font-black rounded-full w-7 h-7">×</button>';
       cell.firstChild.src = v.src;
       cell.firstChild.onclick = () => { const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:1000;background:#000d;display:flex;align-items:center;justify-content:center;padding:12px'; o.innerHTML = '<img alt="" style="max-width:100%;max-height:100%">'; o.firstChild.src = v.src; o.onclick = () => o.remove(); document.body.append(o); };
-      cell.lastChild.onclick = async () => { if (!confirm('Supprimer cette photo ?')) return; await tx('readwrite', st => st.delete(key)); draw(); };
+      const mark = () => {
+        const off = pending.has(key);
+        cell.firstChild.style.opacity = off ? '0.25' : '';
+        cell.lastChild.textContent = off ? '↺' : '×';
+        cell.lastChild.setAttribute('aria-label', off ? 'Annuler la suppression' : 'Supprimer');
+      };
+      cell.lastChild.onclick = () => {
+        if (pending.has(key)) pending.delete(key);
+        else { pending.set(key, id); showToast('ستُحذف الصورة عند الضغط على زر الحفظ'); }
+        mark();
+      };
+      mark();
       sec.querySelector(`[data-g="${v.kind}"]`)?.append(cell);
     });
     sec.querySelectorAll('input').forEach(input => {
