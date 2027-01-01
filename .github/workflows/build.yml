@@ -63,6 +63,7 @@ jobs:
 
       - name: Icon
         run: |
+          sudo apt-get update && sudo apt-get install -y imagemagick
           RES=android/app/src/main/res
           rm -rf $RES/mipmap-anydpi-v26
           for f in $RES/mipmap-*/ic_launcher*.png; do
