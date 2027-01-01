@@ -1358,10 +1358,12 @@
         function getClientGPS() {
             if (!navigator.geolocation) return showToast("Votre navigateur ne prend pas en charge GPS");
             const btn = document.getElementById('btn-get-gps'); btn.disabled = true; btn.textContent = "Localisation en cours...";
-            navigator.geolocation.getCurrentPosition(
-                (pos) => { currentClientGPS = { lat: Number(pos.coords.latitude.toFixed(7)), lng: Number(pos.coords.longitude.toFixed(7)) }; document.getElementById('client-gps-input').value = `${currentClientGPS.lat}, ${currentClientGPS.lng}`; renderGPSInfo(); saveDraftState(); showToast("Position enregistrée : GPS"); btn.disabled = false; btn.textContent = "Actualiser la position par GPS"; },
-                () => { showToast("Localisation impossible"); btn.disabled = false; btn.textContent = "Localiser par GPS"; },
-                { enableHighAccuracy: true, timeout: 10000 }
+            const done = () => { btn.disabled = false; btn.textContent = "Localiser par GPS"; };
+            const ok = (pos) => { currentClientGPS = { lat: Number(pos.coords.latitude.toFixed(7)), lng: Number(pos.coords.longitude.toFixed(7)) }; document.getElementById('client-gps-input').value = `${currentClientGPS.lat}, ${currentClientGPS.lng}`; renderGPSInfo(); saveDraftState(); done(); showToast("Position enregistrée"); };
+            const fail = (err) => { done(); showToast(err.code === 1 ? "اسمح بالموقع للمتصفح من الإعدادات، وافتح الملف في Chrome" : "تعذر تحديد الموقع: شغّل GPS في الهاتف وأعد المحاولة"); };
+            navigator.geolocation.getCurrentPosition(ok,
+                (err) => { if (err.code === 1) return fail(err); navigator.geolocation.getCurrentPosition(ok, fail, { enableHighAccuracy: false, timeout: 20000, maximumAge: 60000 }); },
+                { enableHighAccuracy: true, timeout: 20000 }
             );
         }
         function renderGPSInfo() {
